@@ -21,6 +21,8 @@ public class MainActivity extends Activity {
         hide.setChecked(getSharedPreferences("p", 0).getBoolean("hide", true));
         hide.setOnCheckedChangeListener((v, on) -> getSharedPreferences("p", 0).edit().putBoolean("hide", on).apply());
         list.addView(hide);
+        button("4. Display over other apps (fullscreen hiding)", () -> startActivity(new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
         TextView t = new TextView(this);
         t.setText("Bar height (middle = system size)");
         list.addView(t);
