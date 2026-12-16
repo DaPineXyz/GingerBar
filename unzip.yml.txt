@@ -1,0 +1,32 @@
+name: Unpack zip
+on:
+  workflow_dispatch:
+    inputs:
+      zipfile:
+        description: "Zip in the repo root"
+        default: helloos_updated.zip
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace project with the zip contents
+        env:
+          ZIP: ${{ inputs.zipfile }}
+        run: |
+          set -e
+          test -f "$ZIP"
+          mkdir /tmp/new && unzip -q "$ZIP" -d /tmp/new
+          SRC=/tmp/new
+          [ "$(ls -A /tmp/new | wc -l)" = 1 ] && SRC=/tmp/new/$(ls /tmp/new)
+          # delete all old files (keeps .git, .github and the zip itself)
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name "$ZIP" -exec rm -rf {} +
+          rsync -a --exclude .github "$SRC"/ ./
+          rm -f "$ZIP"
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -A
+          git commit -m "Replace project with $ZIP"
+          git push
