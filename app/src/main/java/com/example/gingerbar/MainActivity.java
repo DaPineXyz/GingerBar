@@ -16,6 +16,11 @@ public class MainActivity extends Activity {
         button("1. Accessibility (draws the bar)", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button("2. Notification access", () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         button("3. Allow call control", () -> requestPermissions(new String[]{"android.permission.ANSWER_PHONE_CALLS"}, 1));
+        CheckBox hide = new CheckBox(this);
+        hide.setText("Hide bar in fullscreen");
+        hide.setChecked(getSharedPreferences("p", 0).getBoolean("hide", true));
+        hide.setOnCheckedChangeListener((v, on) -> getSharedPreferences("p", 0).edit().putBoolean("hide", on).apply());
+        list.addView(hide);
         TextView t = new TextView(this);
         t.setText("Extra bar height");
         list.addView(t);

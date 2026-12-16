@@ -34,6 +34,7 @@ public class BarService extends AccessibilityService {
     private int height, frame;
     static BarService me;
     private FrameLayout root;
+    private View probe;
     private LinearLayout icons, panel, rows;
     private LinearLayout ticker;
     private TextView tickerText;
@@ -95,6 +96,15 @@ public class BarService extends AccessibilityService {
         });
         params = p;
         getSystemService(WindowManager.class).addView(root, p);
+        probe = new View(this);
+        WindowManager.LayoutParams q = new WindowManager.LayoutParams(1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+        q.gravity = Gravity.TOP | Gravity.LEFT;
+        q.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        q.setFitInsetsTypes(WindowInsets.Type.statusBars());
+        getSystemService(WindowManager.class).addView(probe, q);
         handler.post(tick);
     }
 
@@ -116,8 +126,11 @@ public class BarService extends AccessibilityService {
     }
 
     private void update() {
-        WindowInsets in = root.getRootWindowInsets();
-        boolean f = in != null && !in.isVisible(WindowInsets.Type.statusBars());
+        // The probe starts below the status bar, so it only reaches y=0 when an app hides that bar
+        int[] at = new int[2];
+        probe.getLocationOnScreen(at);
+        boolean f = getSharedPreferences("p", 0).getBoolean("hide", true)
+                && probe.isAttachedToWindow() && probe.getHeight() > 0 && at[1] == 0;
         int h = measure();
         if (f != full || h != height) {
             full = f;
@@ -358,6 +371,7 @@ public class BarService extends AccessibilityService {
         handler.removeCallbacks(tick);
         close();
         if (root != null) getSystemService(WindowManager.class).removeView(root);
+        if (probe != null) getSystemService(WindowManager.class).removeView(probe);
         me = null;
         super.onDestroy();
     }
