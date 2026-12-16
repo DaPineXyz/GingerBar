@@ -38,6 +38,8 @@ public class BarService extends AccessibilityService {
     private LinearLayout icons, rows;
     private FrameLayout panel;
     private TextView percent;
+    private ImageView data;
+    private long lastRx, lastTx;
     private int level;
     private LinearLayout ticker;
     private TextView tickerText;
@@ -66,7 +68,7 @@ public class BarService extends AccessibilityService {
         icons = new LinearLayout(this);
         icons.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(icons, new LinearLayout.LayoutParams(0, -1, 1));
-        bt = icon(); ringer = icon(); wifi = icon(); signal = icon(); battery = icon();
+        bt = icon(); ringer = icon(); wifi = icon(); data = icon(); signal = icon(); battery = icon();
         percent = new TextView(this);
         percent.setTextColor(Color.rgb(190, 190, 190));
         percent.setPadding((int) (2 * dp), 0, 0, 0);
@@ -165,10 +167,14 @@ public class BarService extends AccessibilityService {
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         NetworkCapabilities n = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        // "fully" icons mean the internet really works on this connection
+        boolean online = n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        String full = online ? "_fully" : "";
+        showData(n, online);
         if (n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
             WifiManager w = getApplicationContext().getSystemService(WifiManager.class);
             int level = WifiManager.calculateSignalLevel(w.getConnectionInfo().getRssi(), 5);
-            show(wifi, "wifi_signal_" + level);
+            show(wifi, "wifi_signal_" + level + (level > 0 ? full : ""));
         } else show(wifi, null);
 
         if (Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1) {
@@ -179,8 +185,31 @@ public class BarService extends AccessibilityService {
                 SignalStrength s = getSystemService(TelephonyManager.class).getSignalStrength();
                 if (s != null) level = s.getLevel();
             }
-            show(signal, "signal_" + level);
+            show(signal, "signal_" + level + full);
         }
+    }
+
+    private void showData(NetworkCapabilities n, boolean online) {
+        long rx = android.net.TrafficStats.getMobileRxBytes(), tx = android.net.TrafficStats.getMobileTxBytes();
+        boolean in = rx > lastRx, out = tx > lastTx;
+        lastRx = rx;
+        lastTx = tx;
+        String type = null;
+        if (n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+            int t = 0;
+            try { t = getSystemService(TelephonyManager.class).getDataNetworkType(); }
+            catch (SecurityException e) { /* phone permission not granted */ }
+            switch (t) {
+                case 1: case 16: type = "g"; break;
+                case 2: type = "e"; break;
+                case 4: case 7: case 11: type = "1x"; break;
+                case 3: case 5: case 6: case 12: case 14: case 17: type = "3g"; break;
+                case 8: case 9: case 10: case 15: type = "h"; break;
+                case 13: case 18: case 20: type = "4g"; break;
+            }
+        }
+        String move = in && out ? "inandout" : in ? "in" : out ? "out" : "connected";
+        show(data, type == null ? null : "data_" + (online ? "fully_" : "") + move + "_" + type);
     }
 
     private int iconHeight() {
@@ -194,17 +223,25 @@ public class BarService extends AccessibilityService {
         float dp = getResources().getDisplayMetrics().density;
         int w = m.getBounds().width(), pad = (int) (12 * dp);
         int left = pad, tickerRight = pad, end = w / 2;
+        boolean center = false;
         if (c != null && !c.getBoundingRectTop().isEmpty()) {
             android.graphics.Rect r = c.getBoundingRectTop();
             if (r.right < w / 2) left = r.right + pad / 2;
             else if (r.left > w / 4 && r.left < w * 3 / 4) {
                 end = r.left;
+                center = true;
                 tickerRight = w - r.left + pad / 2;
             }
         }
         bar.setPadding(left, 0, pad, 0);
         ticker.setPadding(left, 0, tickerRight, 0);
-        int max = Math.max(1, Math.min(5, (end - left) / (int) (iconHeight() * 0.75f + 8 * dp)));
+        // With a middle notch the clock moves to the left side
+        if (bar.indexOfChild(clock) != (center ? 0 : bar.getChildCount() - 1)) {
+            bar.removeView(clock);
+            bar.addView(clock, center ? 0 : -1);
+            clock.setPadding(center ? 0 : dp(8), 0, center ? dp(8) : 0, 0);
+        }
+        int max = Math.max(0, Math.min(5, (end - left - (center ? clock.getWidth() : 0)) / (int) (iconHeight() * 0.75f + 8 * dp)));
         if (max != maxIcons) {
             maxIcons = max;
             refresh();

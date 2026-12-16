@@ -2,5 +2,5 @@ plugins { id "com.android.application" version "8.5.2" }
 android {
     namespace "com.example.gingerbar"
     compileSdk 34
-    defaultConfig { applicationId "com.example.gingerbar"; minSdk 30; targetSdk 34; versionCode 7; versionName "4.1" }
+    defaultConfig { applicationId "com.example.gingerbar"; minSdk 30; targetSdk 34; versionCode 8; versionName "4.2" }
 }

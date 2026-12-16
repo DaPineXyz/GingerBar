@@ -15,7 +15,7 @@ public class MainActivity extends Activity {
         list.setPadding(40, 200, 40, 40);
         button("1. Accessibility (draws the bar)", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button("2. Notification access", () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        button("3. Allow call control", () -> requestPermissions(new String[]{"android.permission.ANSWER_PHONE_CALLS"}, 1));
+        button("3. Allow calls and network type", () -> requestPermissions(new String[]{"android.permission.ANSWER_PHONE_CALLS", "android.permission.READ_PHONE_STATE"}, 1));
         CheckBox hide = new CheckBox(this);
         hide.setText("Hide bar in fullscreen");
         hide.setChecked(getSharedPreferences("p", 0).getBoolean("hide", true));
