@@ -31,7 +31,7 @@ public class BarService extends AccessibilityService {
     private LinearLayout bar;
     private ImageView bt, ringer, wifi, signal, battery;
     private TextView clock;
-    private int height, frame;
+    private int height, frame, maxIcons = 4;
     static BarService me;
     private FrameLayout root;
     private View probe;
@@ -112,7 +112,7 @@ public class BarService extends AccessibilityService {
         ImageView v = new ImageView(this);
         v.setAdjustViewBounds(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, height);
-        lp.leftMargin = (int) (6 * getResources().getDisplayMetrics().density);
+        lp.leftMargin = (int) (4 * getResources().getDisplayMetrics().density);
         bar.addView(v, lp);
         return v;
     }
@@ -120,8 +120,8 @@ public class BarService extends AccessibilityService {
     private void show(ImageView v, String name) {
         if (name == null) { v.setVisibility(View.GONE); return; }
         v.setImageResource(getResources().getIdentifier("stat_sys_" + name, "drawable", getPackageName()));
-        v.getLayoutParams().height = height;
-        v.setMaxHeight(height);
+        v.getLayoutParams().height = iconHeight();
+        v.setMaxHeight(iconHeight());
         v.setVisibility(View.VISIBLE);
     }
 
@@ -142,6 +142,8 @@ public class BarService extends AccessibilityService {
             root.getChildAt(0).animate().translationY(f ? -h : 0).setDuration(250);
             if (f) ticker.setVisibility(View.GONE);
         }
+        avoidCutout();
+        clock.setTextSize(0, iconHeight() * 0.6f);
         clock.setText(DateFormat.getTimeFormat(this).format(new Date()));
 
         Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -179,13 +181,41 @@ public class BarService extends AccessibilityService {
         }
     }
 
+    private int iconHeight() {
+        return Math.min(height, (int) (22 * getResources().getDisplayMetrics().density));
+    }
+
+    // Keeps icons and ticker text out from under the camera cutout
+    private void avoidCutout() {
+        android.view.WindowMetrics m = getSystemService(WindowManager.class).getMaximumWindowMetrics();
+        DisplayCutout c = m.getWindowInsets().getDisplayCutout();
+        float dp = getResources().getDisplayMetrics().density;
+        int w = m.getBounds().width(), pad = (int) (12 * dp);
+        int left = pad, tickerRight = pad, end = w / 2;
+        if (c != null && !c.getBoundingRectTop().isEmpty()) {
+            android.graphics.Rect r = c.getBoundingRectTop();
+            if (r.right < w / 2) left = r.right + pad / 2;
+            else if (r.left > w / 4 && r.left < w * 3 / 4) {
+                end = r.left;
+                tickerRight = w - r.left + pad / 2;
+            }
+        }
+        bar.setPadding(left, 0, pad, 0);
+        ticker.setPadding(left, 0, tickerRight, 0);
+        int max = Math.max(1, Math.min(5, (end - left) / (int) (iconHeight() * 0.75f + 8 * dp)));
+        if (max != maxIcons) {
+            maxIcons = max;
+            refresh();
+        }
+    }
+
     private int measure() {
         int top = getSystemService(WindowManager.class).getCurrentWindowMetrics().getWindowInsets()
                 .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top;
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
         if (id > 0) top = Math.max(top, getResources().getDimensionPixelSize(id));
         float dp = getResources().getDisplayMetrics().density;
-        return top + (int) (getSharedPreferences("p", 0).getInt("extra", 10) * dp / 2);
+        return Math.max((int) (16 * dp), top + (int) ((getSharedPreferences("p", 0).getInt("size", 15) - 15) * dp));
     }
 
     private TextView text(CharSequence t, int sp) {
@@ -236,7 +266,7 @@ public class BarService extends AccessibilityService {
         boolean fresh = before == null || (!s.isOngoing() && !before.equals(now));
         if (ticker == null || full || !fresh) return;
         ticker.removeAllViews();
-        ticker.addView(smallIcon(s, (int) (height * 0.65f)));
+        ticker.addView(smallIcon(s, (int) (iconHeight() * 0.75f)));
         tickerText = text(now, 13);
         tickerText.setPadding(0, 0, 0, 0);
         tickerText.setSingleLine();
@@ -264,7 +294,7 @@ public class BarService extends AccessibilityService {
         java.util.Set<String> keys = new java.util.HashSet<>();
         for (StatusBarNotification s : list()) {
             keys.add(s.getKey());
-            if (icons.getChildCount() < 5) icons.addView(smallIcon(s, (int) (height * 0.65f)));
+            if (icons.getChildCount() < maxIcons) icons.addView(smallIcon(s, (int) (iconHeight() * 0.75f)));
         }
         seen.keySet().retainAll(keys);
         if (panel != null) fill();

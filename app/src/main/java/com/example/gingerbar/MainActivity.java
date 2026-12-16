@@ -22,13 +22,13 @@ public class MainActivity extends Activity {
         hide.setOnCheckedChangeListener((v, on) -> getSharedPreferences("p", 0).edit().putBoolean("hide", on).apply());
         list.addView(hide);
         TextView t = new TextView(this);
-        t.setText("Extra bar height");
+        t.setText("Bar height (middle = system size)");
         list.addView(t);
         SeekBar seek = new SeekBar(this);
         seek.setMax(30);
-        seek.setProgress(getSharedPreferences("p", 0).getInt("extra", 10));
+        seek.setProgress(getSharedPreferences("p", 0).getInt("size", 15));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int v, boolean u) { getSharedPreferences("p", 0).edit().putInt("extra", v).apply(); }
+            public void onProgressChanged(SeekBar s, int v, boolean u) { getSharedPreferences("p", 0).edit().putInt("size", v).apply(); }
             public void onStartTrackingTouch(SeekBar s) {}
             public void onStopTrackingTouch(SeekBar s) {}
         });
