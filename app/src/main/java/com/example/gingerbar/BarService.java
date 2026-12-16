@@ -40,6 +40,7 @@ public class BarService extends AccessibilityService {
     private TextView percent;
     private ImageView data;
     private long lastRx, lastTx;
+    private boolean eclair;
     private int level;
     private LinearLayout ticker;
     private TextView tickerText;
@@ -119,13 +120,40 @@ public class BarService extends AccessibilityService {
 
     private void show(ImageView v, String name) {
         if (name == null) { v.setVisibility(View.GONE); return; }
-        v.setImageResource(getResources().getIdentifier("stat_sys_" + name, "drawable", getPackageName()));
+        int res = 0;
+        if (eclair) {
+            // Eclair has no "fully" icons and fewer battery steps
+            String e = name.replace("_fully", "").replace("fully_", "");
+            if (e.matches("battery_[0-9]+")) {
+                int p = Integer.parseInt(e.substring(8));
+                e = "battery_" + (p >= 100 ? 100 : p >= 20 ? p / 20 * 20 : p / 10 * 10);
+            }
+            res = getResources().getIdentifier("e_stat_sys_" + e, "drawable", getPackageName());
+        }
+        v.clearColorFilter();
+        if (res == 0) {
+            res = getResources().getIdentifier("stat_sys_" + name, "drawable", getPackageName());
+            if (eclair) v.setColorFilter(Color.DKGRAY);
+        }
+        v.setImageResource(res);
         v.getLayoutParams().height = iconHeight();
         v.setMaxHeight(iconHeight());
         v.setVisibility(View.VISIBLE);
     }
 
     private void update() {
+        boolean want = getSharedPreferences("p", 0).getBoolean("eclair", false);
+        if (want != eclair) {
+            eclair = want;
+            int white = getResources().getIdentifier("e_statusbar_background", "drawable", getPackageName());
+            for (View v : new View[]{bar, ticker}) {
+                if (eclair) v.setBackgroundResource(white);
+                else v.setBackgroundColor(Color.BLACK);
+            }
+            refresh();
+        }
+        clock.setTextColor(eclair ? Color.BLACK : Color.rgb(190, 190, 190));
+        percent.setTextColor(eclair ? Color.BLACK : Color.rgb(190, 190, 190));
         if (panel != null) paint();
         // Only a window below the system status bar is told when an app hides that bar
         if (probe == null && Settings.canDrawOverlays(this)) addProbe();
@@ -305,10 +333,13 @@ public class BarService extends AccessibilityService {
         boolean fresh = before == null || (!s.isOngoing() && !before.equals(now));
         if (ticker == null || full || !fresh) return;
         ticker.removeAllViews();
-        ticker.addView(smallIcon(s, (int) (iconHeight() * 0.75f)));
+        ImageView small = smallIcon(s, (int) (iconHeight() * 0.75f));
+        if (eclair) small.setColorFilter(Color.DKGRAY);
+        ticker.addView(small);
         tickerText = text(now, 13);
         tickerText.setPadding(0, 0, 0, 0);
         tickerText.setSingleLine();
+        if (eclair) tickerText.setTextColor(Color.BLACK);
         tickerText.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
         tickerText.setSelected(true);
         ticker.addView(tickerText, new LinearLayout.LayoutParams(0, -2, 1));
@@ -333,7 +364,11 @@ public class BarService extends AccessibilityService {
         java.util.Set<String> keys = new java.util.HashSet<>();
         for (StatusBarNotification s : list()) {
             keys.add(s.getKey());
-            if (icons.getChildCount() < maxIcons) icons.addView(smallIcon(s, (int) (iconHeight() * 0.75f)));
+            if (icons.getChildCount() < maxIcons) {
+                ImageView n = smallIcon(s, (int) (iconHeight() * 0.75f));
+                if (eclair) n.setColorFilter(Color.DKGRAY);
+                icons.addView(n);
+            }
         }
         seen.keySet().retainAll(keys);
         if (panel != null) fill();
