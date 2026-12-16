@@ -4,14 +4,36 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.widget.Button;
+import android.widget.*;
 
 public class MainActivity extends Activity {
+    private LinearLayout list;
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Button button = new Button(this);
-        button.setText("Enable GingerBar in Accessibility settings");
-        button.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        setContentView(button);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(40, 200, 40, 40);
+        button("1. Accessibility (draws the bar)", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        button("2. Notification access", () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        button("3. Allow call control", () -> requestPermissions(new String[]{"android.permission.ANSWER_PHONE_CALLS"}, 1));
+        TextView t = new TextView(this);
+        t.setText("Extra bar height");
+        list.addView(t);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(30);
+        seek.setProgress(getSharedPreferences("p", 0).getInt("extra", 10));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int v, boolean u) { getSharedPreferences("p", 0).edit().putInt("extra", v).apply(); }
+            public void onStartTrackingTouch(SeekBar s) {}
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+        list.addView(seek);
+        setContentView(list);
+    }
+    private void button(String text, Runnable r) {
+        Button x = new Button(this);
+        x.setText(text);
+        x.setOnClickListener(v -> r.run());
+        list.addView(x);
     }
 }
