@@ -133,12 +133,8 @@ public class BarService extends AccessibilityService {
         }
         if (holo) {
             String h = name.replaceAll("_(in|out|inandout)_", "_connected_");
-            if (h.startsWith("battery_")) {
-                boolean charge = h.startsWith("battery_charge_anim");
-                int p = charge ? Integer.parseInt(h.substring(19)) * 20 : Integer.parseInt(h.substring(8));
-                String base = charge ? "h_stat_sys_battery_charge_anim" : "h_stat_sys_battery_";
-                for (; p >= 0 && res == 0; p--) res = getResources().getIdentifier(base + p, "drawable", getPackageName());
-            } else res = getResources().getIdentifier("h_stat_sys_" + h, "drawable", getPackageName());
+            if (getSharedPreferences("p", 0).getBoolean("tw", false)) res = holoIcon("t_stat_sys_", h);
+            if (res == 0) res = holoIcon("h_stat_sys_", h);
         }
         v.clearColorFilter();
         if (res == 0) {
@@ -146,6 +142,9 @@ public class BarService extends AccessibilityService {
             if (eclair) v.setColorFilter(Color.DKGRAY);
         }
         v.setImageResource(res);
+        android.graphics.drawable.Drawable d = v.getDrawable();
+        if (d != null) v.getLayoutParams().width = d.getIntrinsicWidth() * iconHeight() / d.getIntrinsicHeight();
+        v.requestLayout();
         v.getLayoutParams().height = iconHeight();
         v.setMaxHeight(iconHeight());
         v.setVisibility(View.VISIBLE);
@@ -166,7 +165,7 @@ public class BarService extends AccessibilityService {
             refresh();
         }
         int ink = eclair ? Color.BLACK : holo ? Color.rgb(51, 181, 229) : Color.rgb(190, 190, 190);
-        clock.setTextColor(ink);
+        clock.setTextColor(eclair ? Color.rgb(50, 50, 50) : ink);
         percent.setTextColor(ink);
         if (panel != null) paint();
         // Only a window below the system status bar is told when an app hides that bar
@@ -186,15 +185,16 @@ public class BarService extends AccessibilityService {
             if (f) ticker.setVisibility(View.GONE);
         }
         avoidCutout();
-        clock.setTextSize(0, iconHeight() * 0.6f);
-        clock.setText(DateFormat.getTimeFormat(this).format(new Date()));
+        clock.setTextSize(0, 22 * unit());
+        clock.setText(DateFormat.getTimeFormat(this).format(new Date()).replaceAll("[\\s\\u00A0\\u202F]", ""));
+        percent.setVisibility(getSharedPreferences("p", 0).getBoolean("percent", false) ? View.VISIBLE : View.GONE);
 
         Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (i != null) {
             int pct = i.getIntExtra("level", 0) * 100 / Math.max(1, i.getIntExtra("scale", 100));
             boolean charging = i.getIntExtra("status", 0) == BatteryManager.BATTERY_STATUS_CHARGING;
             level = pct;
-            percent.setTextSize(0, iconHeight() * 0.5f);
+            percent.setTextSize(0, 20 * unit());
             percent.setText(pct + "%");
             int step = pct >= 100 ? 100 : pct < 10 ? 0 : pct / 5 * 5;
             show(battery, charging ? "battery_charge_anim" + (frame++ % 6) : "battery_" + step);
@@ -254,8 +254,39 @@ public class BarService extends AccessibilityService {
         show(data, type == null ? null : "data_" + (online ? "fully_" : "") + move + "_" + type);
     }
 
+    private float unit() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return Math.min(m.widthPixels, m.heightPixels) / 720f;
+    }
+
+    private int drawable(String name) {
+        return getResources().getIdentifier(name, "drawable", getPackageName());
+    }
+
+    // 4.2 and TouchWiz sets share names; TouchWiz lacks some "fully" variants
+    private int holoIcon(String prefix, String h) {
+        if (h.startsWith("battery_")) {
+            boolean charge = h.startsWith("battery_charge_anim");
+            int p = charge ? Integer.parseInt(h.substring(19)) * 20 : Integer.parseInt(h.substring(8));
+            String base = prefix + (charge ? "battery_charge_anim" : "battery_");
+            int r = 0;
+            for (; p >= 0 && r == 0; p--) r = drawable(base + p);
+            return r;
+        }
+        if (prefix.startsWith("t_") && h.startsWith("wifi_signal_")) {
+            int r = drawable(prefix + h.replace("_fully", "") + "_hideinout");
+            if (r != 0) return r;
+        }
+        int r = drawable(prefix + h);
+        return r != 0 ? r : drawable(prefix + h.replace("_fully", "").replace("fully_", ""));
+    }
+
+    private boolean touchWiz() {
+        return holo && getSharedPreferences("p", 0).getBoolean("tw", false);
+    }
+
     private int iconHeight() {
-        return Math.min(height, (int) (22 * getResources().getDisplayMetrics().density));
+        return Math.min(height, Math.round((holo ? 28 : eclair ? 33 : 38) * unit()));
     }
 
     // Keeps icons and ticker text out from under the camera cutout
@@ -263,7 +294,7 @@ public class BarService extends AccessibilityService {
         android.view.WindowMetrics m = getSystemService(WindowManager.class).getMaximumWindowMetrics();
         DisplayCutout c = m.getWindowInsets().getDisplayCutout();
         float dp = getResources().getDisplayMetrics().density;
-        int w = m.getBounds().width(), pad = (int) (12 * dp);
+        int w = m.getBounds().width(), pad = (int) (22 * unit());
         int left = pad, tickerRight = pad, end = w / 2;
         boolean center = false;
         if (c != null && !c.getBoundingRectTop().isEmpty()) {
@@ -275,15 +306,15 @@ public class BarService extends AccessibilityService {
                 tickerRight = w - r.left + pad / 2;
             }
         }
-        bar.setPadding(left, 0, pad, 0);
+        bar.setPadding(left, 0, (int) (16 * unit()), 0);
         ticker.setPadding(left, 0, tickerRight, 0);
         // With a middle notch the clock moves to the left side
-        if (bar.indexOfChild(clock) != (center ? 0 : bar.getChildCount() - 1)) {
+        if (bar.indexOfChild(clock) != 0) {
             bar.removeView(clock);
-            bar.addView(clock, center ? 0 : -1);
-            clock.setPadding(center ? 0 : dp(8), 0, center ? dp(8) : 0, 0);
+            bar.addView(clock, 0);
+            clock.setPadding(0, 0, dp(8), 0);
         }
-        int max = Math.max(0, Math.min(5, (end - left - (center ? clock.getWidth() : 0)) / (int) (iconHeight() * 0.75f + 8 * dp)));
+        int max = Math.max(0, Math.min(5, (end - left - clock.getWidth()) / (int) (28 * unit() + 8 * dp)));
         if (max != maxIcons) {
             maxIcons = max;
             refresh();
@@ -296,6 +327,7 @@ public class BarService extends AccessibilityService {
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
         if (id > 0) top = Math.max(top, getResources().getDimensionPixelSize(id));
         float dp = getResources().getDisplayMetrics().density;
+        top = Math.max(top, (int) (59 * unit()));
         return Math.max((int) (16 * dp), top + (int) ((getSharedPreferences("p", 0).getInt("size", 15) - 15) * dp));
     }
 
@@ -347,7 +379,7 @@ public class BarService extends AccessibilityService {
         boolean fresh = before == null || (!s.isOngoing() && !before.equals(now));
         if (ticker == null || full || !fresh) return;
         ticker.removeAllViews();
-        ImageView small = smallIcon(s, (int) (iconHeight() * 0.75f));
+        ImageView small = smallIcon(s, (int) (28 * unit()));
         if (eclair) small.setColorFilter(Color.DKGRAY);
         ticker.addView(small);
         tickerText = text(now, 13);
@@ -379,7 +411,7 @@ public class BarService extends AccessibilityService {
         for (StatusBarNotification s : list()) {
             keys.add(s.getKey());
             if (icons.getChildCount() < maxIcons) {
-                ImageView n = smallIcon(s, (int) (iconHeight() * 0.75f));
+                ImageView n = smallIcon(s, (int) (28 * unit()));
                 if (eclair) n.setColorFilter(Color.DKGRAY);
                 icons.addView(n);
             }
@@ -432,7 +464,7 @@ public class BarService extends AccessibilityService {
         ImageView v = new ImageView(this);
         v.setImageResource(getResources().getIdentifier(icon, "drawable", getPackageName()));
         tileIcons[i] = v;
-        t.addView(v, new LinearLayout.LayoutParams(dp(32), dp(holo ? 44 : 32)));
+        t.addView(v, new LinearLayout.LayoutParams(dp(touchWiz() ? 56 : 32), dp(touchWiz() ? 52 : holo ? 44 : 32)));
         TextView name = text(label, 10);
         name.setSingleLine();
         name.setPadding(0, dp(2), 0, dp(4));
@@ -441,7 +473,7 @@ public class BarService extends AccessibilityService {
         tileLines[i] = new View(this);
         t.addView(tileLines[i], new LinearLayout.LayoutParams(-1, dp(holo ? 0 : 3)));
         t.setOnClickListener(x -> r.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(holo ? 80 : 64), 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(getResources().getDisplayMetrics().widthPixels / 5, dp(holo ? 80 : 64));
         lp.setMargins(0, 0, dp(holo ? 3 : 1), dp(holo ? 3 : 1));
         row.addView(t, lp);
     }
@@ -467,6 +499,23 @@ public class BarService extends AccessibilityService {
             int c = on[i] ? (holo ? Color.rgb(51, 181, 229) : Color.rgb(166, 224, 0)) : Color.rgb(170, 170, 170);
             tileIcons[i].setColorFilter(c, android.graphics.PorterDuff.Mode.SRC_IN);
             tileLines[i].setBackgroundColor(on[i] ? c : Color.rgb(60, 60, 60));
+            if (!touchWiz()) continue;
+            // This graphic is the thin indicator strip under each button
+            tileLines[i].setBackgroundResource(drawable(on[i] ? "t_tw_quick_panel_on" : "t_tw_quick_panel_off"));
+            tileLines[i].getLayoutParams().height = dp(5);
+            tileLines[i].requestLayout();
+            // Torch and Settings have no TouchWiz art, so they keep the tinted icon
+            String[] art = {"wifi", "bluetooth", "gps", null, "rotation", "data_connection", "airplane", "dormant_mode", null, "powersave", null};
+            String file = art[i] == null ? null : art[i] + (on[i] ? "_on" : "_off");
+            if (i == 3) {
+                int mode = getSystemService(AudioManager.class).getRingerMode();
+                file = mode == AudioManager.RINGER_MODE_NORMAL ? "silent_off"
+                        : mode == AudioManager.RINGER_MODE_VIBRATE ? "silent_mode_on_on" : "silent_on";
+            }
+            if (file != null) {
+                tileIcons[i].setImageResource(drawable("t_tw_quick_panel_icon_" + file));
+                tileIcons[i].clearColorFilter();
+            }
         }
         long left = getSystemService(BatteryManager.class).getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
         if (left > 100000) left /= 1000;
@@ -534,17 +583,27 @@ public class BarService extends AccessibilityService {
             },
             () -> go(Settings.ACTION_BATTERY_SAVER_SETTINGS),
             () -> go(Settings.ACTION_SETTINGS) };
-        int columns = holo ? 3 : 4;
-        LinearLayout q = null;
-        for (int i = 0; i < icons.length; i++) {
-            if (i % columns == 0) {
-                q = new LinearLayout(this);
-                box.addView(q);
-            }
-            tile(q, i, "q_" + icons[i], names[i], acts[i]);
-        }
-        for (int i = icons.length; i % columns != 0; i++) q.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        box.addView(brightness());
+        LinearLayout q = new LinearLayout(this);
+        for (int k = 0; k < icons.length; k++) tile(q, k, "q_" + icons[k], names[k], acts[k]);
+        HorizontalScrollView swipe = new HorizontalScrollView(this);
+        swipe.setHorizontalScrollBarEnabled(false);
+        swipe.addView(q);
+        box.addView(swipe);
+        SeekBar slider = brightness();
+        if (touchWiz()) {
+            box.setBackgroundResource(drawable("t_notification_panel_bg"));
+            box.setPadding(0, 0, 0, 0);
+            android.content.res.ColorStateList green = android.content.res.ColorStateList.valueOf(Color.rgb(166, 224, 0));
+            slider.setProgressTintList(green);
+            slider.setThumbTintList(green);
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView sun = new ImageView(this);
+            sun.setImageResource(drawable("t_ic_qs_brightness_on"));
+            line.addView(sun, dp(40), dp(40));
+            line.addView(slider, new LinearLayout.LayoutParams(0, -2, 1));
+            box.addView(line);
+        } else box.addView(slider);
         LinearLayout carrier = new LinearLayout(this);
         carrier.setBackgroundColor(Color.rgb(78, 82, 86));
         carrier.setGravity(Gravity.CENTER_VERTICAL);
@@ -571,6 +630,10 @@ public class BarService extends AccessibilityService {
             return true;
         });
         box.addView(handle);
+        if (touchWiz()) {
+            handle.setText("");
+            handle.setBackgroundResource(drawable("t_status_bar_close_off"));
+        }
         panel = new FrameLayout(this);
         panel.addView(box, -1, -1);
         fill();
