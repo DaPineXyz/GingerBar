@@ -219,6 +219,10 @@ public class BarService extends AccessibilityService {
             show(wifi, "wifi_signal_" + level + (level > 0 ? full : ""));
         } else show(wifi, null);
 
+        // Gingerbread's Wi-Fi fan and signal bars leave a visible hole, so pull them together
+        boolean close = !eclair && !holo && wifi.getVisibility() == View.VISIBLE && data.getVisibility() != View.VISIBLE;
+        ((LinearLayout.LayoutParams) signal.getLayoutParams()).leftMargin =
+                close ? (int) (-2 * unit()) : (int) (4 * getResources().getDisplayMetrics().density);
         if (Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1) {
             show(signal, "signal_flightmode");
         } else {
@@ -285,6 +289,19 @@ public class BarService extends AccessibilityService {
         return holo && getSharedPreferences("p", 0).getBoolean("tw", false);
     }
 
+    // Distance from the screen edge that keeps content inside the rounded corners
+    private int sidePadding() {
+        int radius = 0;
+        if (Build.VERSION.SDK_INT >= 31 && root.getRootWindowInsets() != null) {
+            RoundedCorner c = root.getRootWindowInsets().getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT);
+            if (c != null) radius = c.getRadius();
+        }
+        double y = height * 0.25;
+        int curve = radius > y ? (int) (radius - Math.sqrt(radius * (double) radius - (radius - y) * (radius - y))) : 0;
+        int safe = radius > 0 ? curve + (int) (14 * unit()) : (int) (32 * unit());
+        return safe + (int) (getSharedPreferences("p", 0).getInt("side", 0) * 2 * unit());
+    }
+
     private int iconHeight() {
         return Math.min(height, Math.round((holo ? 28 : eclair ? 33 : 38) * unit()));
     }
@@ -295,7 +312,8 @@ public class BarService extends AccessibilityService {
         DisplayCutout c = m.getWindowInsets().getDisplayCutout();
         float dp = getResources().getDisplayMetrics().density;
         int w = m.getBounds().width(), pad = (int) (22 * unit());
-        int left = pad, tickerRight = pad, end = w / 2;
+        int side = sidePadding();
+        int left = Math.max(pad, side), tickerRight = left, end = w / 2;
         boolean center = false;
         if (c != null && !c.getBoundingRectTop().isEmpty()) {
             android.graphics.Rect r = c.getBoundingRectTop();
@@ -306,7 +324,7 @@ public class BarService extends AccessibilityService {
                 tickerRight = w - r.left + pad / 2;
             }
         }
-        bar.setPadding(left, 0, (int) (16 * unit()), 0);
+        bar.setPadding(left, 0, Math.max((int) (16 * unit()), side), 0);
         ticker.setPadding(left, 0, tickerRight, 0);
         // With a middle notch the clock moves to the left side
         if (bar.indexOfChild(clock) != 0) {

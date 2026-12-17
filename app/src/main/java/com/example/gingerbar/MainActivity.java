@@ -56,7 +56,21 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) {}
         });
         list.addView(seek);
-        setContentView(list);
+        TextView label = new TextView(this);
+        label.setText("Extra side padding");
+        list.addView(label);
+        SeekBar side = new SeekBar(this);
+        side.setMax(30);
+        side.setProgress(getSharedPreferences("p", 0).getInt("side", 0));
+        side.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int v, boolean u) { getSharedPreferences("p", 0).edit().putInt("side", v).apply(); }
+            public void onStartTrackingTouch(SeekBar s) {}
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+        list.addView(side);
+        ScrollView page = new ScrollView(this);
+        page.addView(list);
+        setContentView(page);
     }
     private void button(String text, Runnable r) {
         Button x = new Button(this);
