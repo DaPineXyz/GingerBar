@@ -40,7 +40,8 @@ public class BarService extends AccessibilityService {
     private TextView percent;
     private ImageView data;
     private long lastRx, lastTx;
-    private boolean eclair;
+    private boolean eclair, holo;
+    private int theme;
     private int level;
     private LinearLayout ticker;
     private TextView tickerText;
@@ -130,6 +131,15 @@ public class BarService extends AccessibilityService {
             }
             res = getResources().getIdentifier("e_stat_sys_" + e, "drawable", getPackageName());
         }
+        if (holo) {
+            String h = name.replaceAll("_(in|out|inandout)_", "_connected_");
+            if (h.startsWith("battery_")) {
+                boolean charge = h.startsWith("battery_charge_anim");
+                int p = charge ? Integer.parseInt(h.substring(19)) * 20 : Integer.parseInt(h.substring(8));
+                String base = charge ? "h_stat_sys_battery_charge_anim" : "h_stat_sys_battery_";
+                for (; p >= 0 && res == 0; p--) res = getResources().getIdentifier(base + p, "drawable", getPackageName());
+            } else res = getResources().getIdentifier("h_stat_sys_" + h, "drawable", getPackageName());
+        }
         v.clearColorFilter();
         if (res == 0) {
             res = getResources().getIdentifier("stat_sys_" + name, "drawable", getPackageName());
@@ -142,18 +152,22 @@ public class BarService extends AccessibilityService {
     }
 
     private void update() {
-        boolean want = getSharedPreferences("p", 0).getBoolean("eclair", false);
-        if (want != eclair) {
-            eclair = want;
+        int want = getSharedPreferences("p", 0).getInt("theme", 0);
+        if (want != theme) {
+            theme = want;
+            eclair = want == 1;
+            holo = want == 2;
             int white = getResources().getIdentifier("e_statusbar_background", "drawable", getPackageName());
             for (View v : new View[]{bar, ticker}) {
                 if (eclair) v.setBackgroundResource(white);
                 else v.setBackgroundColor(Color.BLACK);
             }
+            close();
             refresh();
         }
-        clock.setTextColor(eclair ? Color.BLACK : Color.rgb(190, 190, 190));
-        percent.setTextColor(eclair ? Color.BLACK : Color.rgb(190, 190, 190));
+        int ink = eclair ? Color.BLACK : holo ? Color.rgb(51, 181, 229) : Color.rgb(190, 190, 190);
+        clock.setTextColor(ink);
+        percent.setTextColor(ink);
         if (panel != null) paint();
         // Only a window below the system status bar is told when an app hides that bar
         if (probe == null && Settings.canDrawOverlays(this)) addProbe();
@@ -398,48 +412,59 @@ public class BarService extends AccessibilityService {
 
     private void go(String action) {
         close();
-        startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try { startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, "Not available on this phone", Toast.LENGTH_SHORT).show(); }
     }
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
-    private final ImageView[] tileIcons = new ImageView[5];
-    private final View[] tileLines = new View[5];
+    private final ImageView[] tileIcons = new ImageView[11];
+    private final View[] tileLines = new View[11];
     private TextView head, empty;
 
     private void tile(LinearLayout row, int i, String icon, String label, Runnable r) {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setBackgroundColor(Color.rgb(90, 94, 98));
+        t.setGravity(Gravity.CENTER);
+        t.setBackgroundColor(holo ? Color.rgb(44, 44, 44) : Color.rgb(90, 94, 98));
         ImageView v = new ImageView(this);
         v.setImageResource(getResources().getIdentifier(icon, "drawable", getPackageName()));
         tileIcons[i] = v;
-        t.addView(v, new LinearLayout.LayoutParams(dp(32), dp(36)));
+        t.addView(v, new LinearLayout.LayoutParams(dp(32), dp(holo ? 44 : 32)));
         TextView name = text(label, 10);
         name.setSingleLine();
-        name.setPadding(0, 0, 0, dp(4));
+        name.setPadding(0, dp(2), 0, dp(4));
+        name.setGravity(Gravity.CENTER);
         t.addView(name);
         tileLines[i] = new View(this);
-        t.addView(tileLines[i], new LinearLayout.LayoutParams(-1, dp(4)));
+        t.addView(tileLines[i], new LinearLayout.LayoutParams(-1, dp(holo ? 0 : 3)));
         t.setOnClickListener(x -> r.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.rightMargin = dp(1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(holo ? 80 : 64), 1);
+        lp.setMargins(0, 0, dp(holo ? 3 : 1), dp(holo ? 3 : 1));
         row.addView(t, lp);
     }
 
     private void paint() {
         BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+        boolean mobile = false;
+        try { mobile = getSystemService(TelephonyManager.class).isDataEnabled(); }
+        catch (SecurityException e) { /* phone permission not granted */ }
         boolean[] on = {
             getApplicationContext().getSystemService(WifiManager.class).isWifiEnabled(),
             a != null && a.isEnabled(),
             getSystemService(android.location.LocationManager.class).isLocationEnabled(),
             getSystemService(AudioManager.class).getRingerMode() == AudioManager.RINGER_MODE_NORMAL,
-            Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1 };
-        for (int i = 0; i < 5; i++) {
-            int c = on[i] ? Color.rgb(166, 224, 0) : Color.rgb(170, 170, 170);
+            Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1,
+            mobile,
+            Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1,
+            getSystemService(android.app.NotificationManager.class).getCurrentInterruptionFilter() > 1,
+            torch,
+            getSystemService(PowerManager.class).isPowerSaveMode(),
+            false };
+        for (int i = 0; i < on.length; i++) {
+            int c = on[i] ? (holo ? Color.rgb(51, 181, 229) : Color.rgb(166, 224, 0)) : Color.rgb(170, 170, 170);
             tileIcons[i].setColorFilter(c, android.graphics.PorterDuff.Mode.SRC_IN);
             tileLines[i].setBackgroundColor(on[i] ? c : Color.rgb(60, 60, 60));
         }
@@ -447,6 +472,25 @@ public class BarService extends AccessibilityService {
         if (left > 100000) left /= 1000;
         head.setText(java.text.DateFormat.getDateInstance().format(new Date()) + "    " + level + "%"
                 + (left > 0 ? " (" + left + " mAh)" : "") + "    " + DateFormat.getTimeFormat(this).format(new Date()));
+    }
+
+    private SeekBar brightness() {
+        SeekBar s = new SeekBar(this);
+        s.setMax(255);
+        s.setPadding(dp(24), dp(12), dp(24), dp(12));
+        s.setProgress(Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int v, boolean user) {
+                if (!user || !Settings.System.canWrite(BarService.this)) return;
+                Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, 0);
+                Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, Math.max(1, v));
+            }
+            public void onStartTrackingTouch(SeekBar b) {
+                if (!Settings.System.canWrite(BarService.this)) rotate();
+            }
+            public void onStopTrackingTouch(SeekBar b) {}
+        });
+        return s;
     }
 
     private void rotate() {
@@ -470,26 +514,42 @@ public class BarService extends AccessibilityService {
         head.setBackgroundColor(Color.BLACK);
         head.setPadding(dp(8), height, dp(8), dp(4));
         box.addView(head);
-        LinearLayout q = new LinearLayout(this);
-        tile(q, 0, "q_wifi", "Wi-Fi", () -> go(Settings.Panel.ACTION_WIFI));
-        tile(q, 1, "q_bluetooth", "Bluetooth", () -> go(Settings.ACTION_BLUETOOTH_SETTINGS));
-        tile(q, 2, "q_gps", "GPS", () -> go(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
-        tile(q, 3, "q_sound", "Sound", () -> go(Settings.Panel.ACTION_VOLUME));
-        tile(q, 4, "q_rotate", "Auto rotate", this::rotate);
-        box.addView(q);
+        String[] icons = {"wifi", "bluetooth", "gps", "sound", "rotate", "data", "air", "dnd", "torch", "saver", "set"};
+        String[] names = {"Wi-Fi", "Bluetooth", "GPS", "Sound", "Auto rotate", "Data", "Airplane",
+                "Do not disturb", "Torch", "Battery saver", "Settings"};
+        Runnable[] acts = {
+            () -> go(Settings.Panel.ACTION_WIFI),
+            () -> go(Settings.ACTION_BLUETOOTH_SETTINGS),
+            () -> go(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+            () -> go(Settings.Panel.ACTION_VOLUME),
+            this::rotate,
+            () -> go(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+            () -> go(Settings.ACTION_AIRPLANE_MODE_SETTINGS),
+            () -> go("android.settings.ZEN_MODE_SETTINGS"),
+            () -> {
+                try {
+                    CameraManager c = getSystemService(CameraManager.class);
+                    c.setTorchMode(c.getCameraIdList()[0], torch = !torch);
+                } catch (Exception e) { torch = false; }
+            },
+            () -> go(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+            () -> go(Settings.ACTION_SETTINGS) };
+        int columns = holo ? 3 : 4;
+        LinearLayout q = null;
+        for (int i = 0; i < icons.length; i++) {
+            if (i % columns == 0) {
+                q = new LinearLayout(this);
+                box.addView(q);
+            }
+            tile(q, i, "q_" + icons[i], names[i], acts[i]);
+        }
+        for (int i = icons.length; i % columns != 0; i++) q.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        box.addView(brightness());
         LinearLayout carrier = new LinearLayout(this);
         carrier.setBackgroundColor(Color.rgb(78, 82, 86));
         carrier.setGravity(Gravity.CENTER_VERTICAL);
         carrier.addView(text(getSystemService(TelephonyManager.class).getNetworkOperatorName(), 15),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        TextView light = text("Torch", 13);
-        light.setOnClickListener(v -> {
-            try {
-                CameraManager c = getSystemService(CameraManager.class);
-                c.setTorchMode(c.getCameraIdList()[0], torch = !torch);
-            } catch (Exception e) { torch = false; }
-        });
-        carrier.addView(light);
         TextView oneui = text("One UI", 13);
         oneui.setOnClickListener(v -> { close(); performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); });
         carrier.addView(oneui);

@@ -23,11 +23,17 @@ public class MainActivity extends Activity {
         list.addView(hide);
         button("4. Display over other apps (fullscreen hiding)", () -> startActivity(new Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
-        CheckBox theme = new CheckBox(this);
-        theme.setText("Eclair theme (white status bar)");
-        theme.setChecked(getSharedPreferences("p", 0).getBoolean("eclair", false));
-        theme.setOnCheckedChangeListener((v, on) -> getSharedPreferences("p", 0).edit().putBoolean("eclair", on).apply());
-        list.addView(theme);
+        RadioGroup themes = new RadioGroup(this);
+        String[] names = {"Gingerbread 2.3", "Eclair 2.1", "Jelly Bean 4.2"};
+        for (int i = 0; i < names.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setText(names[i]);
+            r.setId(100 + i);
+            themes.addView(r);
+        }
+        themes.check(100 + getSharedPreferences("p", 0).getInt("theme", 0));
+        themes.setOnCheckedChangeListener((g, id) -> getSharedPreferences("p", 0).edit().putInt("theme", id - 100).apply());
+        list.addView(themes);
         TextView t = new TextView(this);
         t.setText("Bar height (middle = system size)");
         list.addView(t);
